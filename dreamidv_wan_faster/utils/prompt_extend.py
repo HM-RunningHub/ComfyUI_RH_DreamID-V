@@ -14,10 +14,10 @@ import torch
 from PIL import Image
 
 try:
-    from flash_attn import flash_attn_varlen_func
+    from flash_attn import flash_attn_varlen_func  # noqa: F401
     FLASH_VER = 2
-except ModuleNotFoundError:
-    flash_attn_varlen_func = None  # in compatible with CPU machines
+except (ModuleNotFoundError, ImportError, Exception):
+    flash_attn_varlen_func = None  # fallback when flash-attn not available (CPU / missing package)
     FLASH_VER = None
 
 LM_CH_SYS_PROMPT = \
@@ -345,6 +345,12 @@ class QwenPromptExpander(PromptExpander):
                 min_pixels=min_pixels,
                 max_pixels=max_pixels,
                 use_fast=True)
+            if FLASH_VER is None:
+                import warnings
+                warnings.warn(
+                    'flash_attn is not available; Qwen VL will use default attention (slower). '
+                    'Install flash-attn for better performance.'
+                )
             self.model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
                 self.model_name,
                 torch_dtype=torch.bfloat16 if FLASH_VER == 2 else
@@ -353,6 +359,12 @@ class QwenPromptExpander(PromptExpander):
                 if FLASH_VER == 2 else None,
                 device_map="cpu")
         else:
+            if FLASH_VER is None:
+                import warnings
+                warnings.warn(
+                    'flash_attn is not available; Qwen LM will use default attention (slower). '
+                    'Install flash-attn for better performance.'
+                )
             from transformers import AutoModelForCausalLM, AutoTokenizer
             self.model = AutoModelForCausalLM.from_pretrained(
                 self.model_name,

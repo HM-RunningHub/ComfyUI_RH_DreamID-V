@@ -108,8 +108,7 @@ def flash_attention(
             softmax_scale=softmax_scale,
             causal=causal,
             deterministic=deterministic)[0].unflatten(0, (b, lq))
-    else:
-        assert FLASH_ATTN_2_AVAILABLE
+    elif FLASH_ATTN_2_AVAILABLE:
         x = flash_attn.flash_attn_varlen_func(
             q=q,
             k=k,
@@ -125,6 +124,28 @@ def flash_attention(
             causal=causal,
             window_size=window_size,
             deterministic=deterministic).unflatten(0, (b, lq))
+    else:
+        # fallback when flash-attn is not available (e.g. CPU or missing package)
+        warnings.warn(
+            'flash_attn is not available, using scaled_dot_product_attention fallback.'
+        )
+        cu_seqlens_q = torch.cat([q_lens.new_zeros([1]), q_lens.cumsum(0, dtype=torch.int32)])
+        cu_seqlens_k = torch.cat([k_lens.new_zeros([1]), k_lens.cumsum(0, dtype=torch.int32)])
+        nq, nk = q.size(1), k.size(1)
+        q_restored = q.new_zeros(b, lq, nq, q.size(2))
+        k_restored = k.new_zeros(b, lk, nk, k.size(2))
+        v_restored = v.new_zeros(b, lk, nk, v.size(2))
+        for i in range(b):
+            q_restored[i, :q_lens[i]] = q[cu_seqlens_q[i]:cu_seqlens_q[i + 1]]
+            k_restored[i, :k_lens[i]] = k[cu_seqlens_k[i]:cu_seqlens_k[i + 1]]
+            v_restored[i, :k_lens[i]] = v[cu_seqlens_k[i]:cu_seqlens_k[i + 1]]
+        q_t = q_restored.transpose(1, 2).to(dtype)
+        k_t = k_restored.transpose(1, 2).to(dtype)
+        v_t = v_restored.transpose(1, 2).to(dtype)
+        x = torch.nn.functional.scaled_dot_product_attention(
+            q_t, k_t, v_t, attn_mask=None, is_causal=causal, dropout_p=dropout_p
+        )
+        x = x.transpose(1, 2).contiguous()
 
     # output
     return x.type(out_dtype)
@@ -145,7 +166,7 @@ def attention(
     dtype=torch.bfloat16,
     fa_version=None,
 ):
-    if FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE:
+    if (FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE) and q.device.type == 'cuda':
         return flash_attention(
             q=q,
             k=k,
@@ -165,6 +186,10 @@ def attention(
         if q_lens is not None or k_lens is not None:
             warnings.warn(
                 'Padding mask is disabled when using scaled_dot_product_attention. It can have a significant impact on performance.'
+            )
+        if not (FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE):
+            warnings.warn(
+                'flash_attn is not available, using scaled_dot_product_attention fallback.'
             )
         attn_mask = None
 
