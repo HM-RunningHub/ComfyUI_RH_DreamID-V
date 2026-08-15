@@ -11,18 +11,27 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import cv2
-import mediapipe as mp
 import numpy as np
-from mediapipe.framework.formats import landmark_pb2
+from typing import Mapping
+from mediapipe.tasks.python.vision.drawing_utils import DrawingSpec
+from mediapipe.tasks.python.vision import face_landmarker
+
+# MediaPipe >= 0.10 removed the legacy `mediapipe.solutions` submodule. Face
+# mesh topology now lives in face_landmarker.FaceLandmarksConnections as
+# Connection(start, end) objects. Re-export them as (start, end) tuples so the
+# rest of this file stays unchanged and no topology constants are hard-coded.
+_FLC = face_landmarker.FaceLandmarksConnections
+FACEMESH_FACE_OVAL = [(c.start, c.end) for c in _FLC.FACE_LANDMARKS_FACE_OVAL]
+FACEMESH_LEFT_EYE = [(c.start, c.end) for c in _FLC.FACE_LANDMARKS_LEFT_EYE]
+FACEMESH_LEFT_EYEBROW = [(c.start, c.end) for c in _FLC.FACE_LANDMARKS_LEFT_EYEBROW]
+FACEMESH_RIGHT_EYE = [(c.start, c.end) for c in _FLC.FACE_LANDMARKS_RIGHT_EYE]
+FACEMESH_RIGHT_EYEBROW = [(c.start, c.end) for c in _FLC.FACE_LANDMARKS_RIGHT_EYEBROW]
+FACEMESH_LEFT_IRIS = [(c.start, c.end) for c in _FLC.FACE_LANDMARKS_LEFT_IRIS]
+FACEMESH_RIGHT_IRIS = [(c.start, c.end) for c in _FLC.FACE_LANDMARKS_RIGHT_IRIS]
+
 
 class FaceMeshVisualizer:
     def __init__(self, forehead_edge=False, iris_edge=False, iris_point=False):
-        self.mp_drawing = mp.solutions.drawing_utils
-        mp_face_mesh = mp.solutions.face_mesh
-        self.mp_face_mesh = mp_face_mesh
-        self.forehead_edge = forehead_edge
-
-        DrawingSpec = mp.solutions.drawing_styles.DrawingSpec
         f_thick = 1
         f_rad = 1
         right_iris_draw = DrawingSpec(color=(10, 200, 250), thickness=f_thick, circle_radius=f_rad)
@@ -33,57 +42,57 @@ class FaceMeshVisualizer:
         left_eyebrow_draw = DrawingSpec(color=(180, 220, 10), thickness=f_thick, circle_radius=f_rad)
         # head_draw = DrawingSpec(color=(10, 200, 10), thickness=f_thick, circle_radius=f_rad)
         head_draw = DrawingSpec(color=(0, 0, 0), thickness=f_thick, circle_radius=f_rad)
-        
+
         mouth_draw_obl = DrawingSpec(color=(10, 180, 20), thickness=f_thick, circle_radius=f_rad)
         mouth_draw_obr = DrawingSpec(color=(20, 10, 180), thickness=f_thick, circle_radius=f_rad)
-        
+
         mouth_draw_ibl = DrawingSpec(color=(100, 100, 30), thickness=f_thick, circle_radius=f_rad)
         mouth_draw_ibr = DrawingSpec(color=(100, 150, 50), thickness=f_thick, circle_radius=f_rad)
-        
+
         mouth_draw_otl = DrawingSpec(color=(20, 80, 100), thickness=f_thick, circle_radius=f_rad)
         mouth_draw_otr = DrawingSpec(color=(80, 100, 20), thickness=f_thick, circle_radius=f_rad)
-        
+
         mouth_draw_itl = DrawingSpec(color=(120, 100, 200), thickness=f_thick, circle_radius=f_rad)
-        mouth_draw_itr = DrawingSpec(color=(150 ,120, 100), thickness=f_thick, circle_radius=f_rad)
-        
+        mouth_draw_itr = DrawingSpec(color=(150, 120, 100), thickness=f_thick, circle_radius=f_rad)
+
         FACEMESH_LIPS_OUTER_BOTTOM_LEFT = [(61,146),(146,91),(91,181),(181,84),(84,17)]
         FACEMESH_LIPS_OUTER_BOTTOM_RIGHT = [(17,314),(314,405),(405,321),(321,375),(375,291)]
-        
+
         FACEMESH_LIPS_INNER_BOTTOM_LEFT = [(78,95),(95,88),(88,178),(178,87),(87,14)]
         FACEMESH_LIPS_INNER_BOTTOM_RIGHT = [(14,317),(317,402),(402,318),(318,324),(324,308)]
-        
+
         FACEMESH_LIPS_OUTER_TOP_LEFT = [(61,185),(185,40),(40,39),(39,37),(37,0)]
         FACEMESH_LIPS_OUTER_TOP_RIGHT = [(0,267),(267,269),(269,270),(270,409),(409,291)]
-        
+
         FACEMESH_LIPS_INNER_TOP_LEFT = [(78,191),(191,80),(80,81),(81,82),(82,13)]
         FACEMESH_LIPS_INNER_TOP_RIGHT = [(13,312),(312,311),(311,310),(310,415),(415,308)]
-        
+
         FACEMESH_CUSTOM_FACE_OVAL = [(176, 149), (150, 136), (356, 454), (58, 132), (152, 148), (361, 288), (251, 389), (132, 93), (389, 356), (400, 377), (136, 172), (377, 152), (323, 361), (172, 58), (454, 323), (365, 379), (379, 378), (148, 176), (93, 234), (397, 365), (149, 150), (288, 397), (234, 127), (378, 400), (127, 162), (162, 21)]
 
         # mp_face_mesh.FACEMESH_CONTOURS has all the items we care about.
         face_connection_spec = {}
-        if self.forehead_edge:
-            for edge in mp_face_mesh.FACEMESH_FACE_OVAL:
+        if forehead_edge:
+            for edge in FACEMESH_FACE_OVAL:
                 face_connection_spec[edge] = head_draw
         else:
             for edge in FACEMESH_CUSTOM_FACE_OVAL:
                 face_connection_spec[edge] = head_draw
-        for edge in mp_face_mesh.FACEMESH_LEFT_EYE:
+        for edge in FACEMESH_LEFT_EYE:
             face_connection_spec[edge] = left_eye_draw
-        for edge in mp_face_mesh.FACEMESH_LEFT_EYEBROW:
+        for edge in FACEMESH_LEFT_EYEBROW:
             face_connection_spec[edge] = left_eyebrow_draw
-        for edge in mp_face_mesh.FACEMESH_RIGHT_EYE:
+        for edge in FACEMESH_RIGHT_EYE:
             face_connection_spec[edge] = right_eye_draw
-        for edge in mp_face_mesh.FACEMESH_RIGHT_EYEBROW:
+        for edge in FACEMESH_RIGHT_EYEBROW:
             face_connection_spec[edge] = right_eyebrow_draw
         if iris_edge:
-            for edge in mp_face_mesh.FACEMESH_LEFT_IRIS:
+            for edge in FACEMESH_LEFT_IRIS:
                face_connection_spec[edge] = left_iris_draw
-            for edge in mp_face_mesh.FACEMESH_RIGHT_IRIS:
+            for edge in FACEMESH_RIGHT_IRIS:
                face_connection_spec[edge] = right_iris_draw
         # for edge in mp_face_mesh.FACEMESH_LIPS:
         #     face_connection_spec[edge] = mouth_draw
-        
+
         # for edge in FACEMESH_LIPS_OUTER_BOTTOM_LEFT:
         #     face_connection_spec[edge] = mouth_draw_obl
         # for edge in FACEMESH_LIPS_OUTER_BOTTOM_RIGHT:
@@ -102,7 +111,7 @@ class FaceMeshVisualizer:
             face_connection_spec[edge] = mouth_draw_itr
 
         self.iris_point = iris_point
-        
+
         self.face_connection_spec = face_connection_spec
 
     def draw_pupils(self, image, landmark_list, drawing_spec, halfwidth: int = 2):
@@ -132,7 +141,7 @@ class FaceMeshVisualizer:
             elif isinstance(drawing_spec, DrawingSpec):
                 draw_color = drawing_spec.color
             image[image_y-halfwidth:image_y+halfwidth, image_x-halfwidth:image_x+halfwidth, :] = draw_color
-    
+
     def draw_iris_points(self, image, point_list, halfwidth=2, normed=False):
         color = (255, 0, 0)
         for point in point_list:
@@ -144,38 +153,33 @@ class FaceMeshVisualizer:
         return image
 
     def draw_landmarks(self, image_size, keypoints, normed=False):
-        ini_size = image_size #[512, 512]
-        image = np.zeros([ini_size[1], ini_size[0], 3], dtype=np.uint8)
-        new_landmarks = landmark_pb2.NormalizedLandmarkList()
+        h, w = image_size[1], image_size[0]
+        image = np.zeros([h, w, 3], dtype=np.uint8)
+        pts = {}
         for i in range(keypoints.shape[0]):
-            landmark = new_landmarks.landmark.add()
             if normed:
-                landmark.x = keypoints[i, 0]
-                landmark.y = keypoints[i, 1]
+                x, y = keypoints[i, 0], keypoints[i, 1]
             else:
-                landmark.x = keypoints[i, 0] / image_size[0]
-                landmark.y = keypoints[i, 1] / image_size[1]
-            landmark.z = 1.0
-    
-        self.mp_drawing.draw_landmarks(
-            image=image,
-            landmark_list=new_landmarks,
-            connections=self.face_connection_spec.keys(),
-            landmark_drawing_spec=None,
-            connection_drawing_spec=self.face_connection_spec
-        )
-        
+                x, y = keypoints[i, 0] / w, keypoints[i, 1] / h
+            pts[i] = (int(x * w), int(y * h))
+
+        # Equivalent of mp_drawing.draw_landmarks with landmark_drawing_spec=None:
+        # only the connections are stroked, points are not drawn here.
+        for (idx1, idx2), spec in self.face_connection_spec.items():
+            if idx1 in pts and idx2 in pts:
+                cv2.line(image, pts[idx1], pts[idx2], spec.color, spec.thickness)
+
         if self.iris_point:
             image = self.draw_iris_points(image, [keypoints[473], keypoints[468]], halfwidth=3, normed=normed)
-        
+
         return image
-    
+
     def draw_mask(self, image_size, keypoints, normed=False):
         mask = np.zeros([image_size[1], image_size[0], 3], dtype=np.uint8)
         if normed:
             keypoints[:, 0] *= image_size[0]
             keypoints[:, 1] *= image_size[1]
-        
+
         head_idxs = [21, 162, 127, 234, 93, 132, 58, 172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397, 288, 361, 323, 454, 356, 389]
         head_points = np.array(keypoints[head_idxs, :2], np.int32)
 
